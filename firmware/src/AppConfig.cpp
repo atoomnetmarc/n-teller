@@ -22,6 +22,21 @@ namespace {
         std::strncpy(out, value, outSize - 1);
         out[outSize - 1] = '\0';
     }
+
+    bool isDisplayColor(const char *value) {
+        if (value == nullptr) {
+            return false;
+        }
+        static const char *colors[] = {
+            "blue", "green", "jade", "orange", "red", "yellow", "white", "amber",
+        };
+        for (size_t i = 0; i < sizeof(colors) / sizeof(colors[0]); ++i) {
+            if (std::strcmp(value, colors[i]) == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
 }
 
 AppConfig appConfig;
@@ -45,6 +60,9 @@ bool AppConfig::MqttExtension::load(config::Storage &storage) {
     if (storage.getString("mqtt_state_topic", buffer, sizeof(buffer))) {
         copyString(stateTopic, sizeof(stateTopic), buffer);
     }
+    if (storage.getString("display_color", buffer, sizeof(buffer)) && isDisplayColor(buffer)) {
+        copyString(displayColor, sizeof(displayColor), buffer);
+    }
     port = static_cast<uint16_t>(storage.getInt("mqtt_port", port));
     return true;
 }
@@ -54,6 +72,7 @@ bool AppConfig::MqttExtension::save(config::Storage &storage) const {
     ok = storage.putString("mqtt_checked_in_topic", checkedInTopic) && ok;
     ok = storage.putString("mqtt_state_topic", stateTopic) && ok;
     ok = storage.putInt("mqtt_port", port) && ok;
+    ok = storage.putString("display_color", displayColor) && ok;
     return ok;
 }
 
@@ -62,13 +81,15 @@ void AppConfig::MqttExtension::clear() {
     copyString(checkedInTopic, sizeof(checkedInTopic), "revspace/doorduino/checked-in");
     copyString(stateTopic, sizeof(stateTopic), "revspace/state");
     port = 1883;
+    copyString(displayColor, sizeof(displayColor), "blue");
 }
 
 bool AppConfig::begin() {
     String mac = WiFi.macAddress();
     mac.replace(":", "");
     mac.toLowerCase();
-    std::snprintf(mDefaultHostname, sizeof(mDefaultHostname), "nteller-%s", mac.c_str());
+    const char *suffix = mac.length() >= 6 ? mac.c_str() + mac.length() - 6 : mac.c_str();
+    std::snprintf(mDefaultHostname, sizeof(mDefaultHostname), "nteller-%s", suffix);
 
     if (!mStorage.begin()) {
         return false;
@@ -78,7 +99,9 @@ bool AppConfig::begin() {
         return false;
     }
 
-    if (mStore.hostname()[0] == '\0') {
+    const char *stored = mStore.hostname();
+    if (stored[0] == '\0' ||
+        (std::strncmp(stored, "nteller-", 8) == 0 && std::strlen(stored) == 20)) {
         mStore.setHostname(mDefaultHostname);
     }
 
@@ -145,6 +168,18 @@ bool AppConfig::setCheckedInTopic(const char *value) {
 
 bool AppConfig::setStateTopic(const char *value) {
     copyString(mExtension.stateTopic, sizeof(mExtension.stateTopic), value);
+    return mExtension.save(mStorage);
+}
+
+const char *AppConfig::displayColor() const {
+    return mExtension.displayColor;
+}
+
+bool AppConfig::setDisplayColor(const char *value) {
+    if (!isDisplayColor(value)) {
+        return false;
+    }
+    copyString(mExtension.displayColor, sizeof(mExtension.displayColor), value);
     return mExtension.save(mStorage);
 }
 

@@ -1,0 +1,37 @@
+.segment-grid {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  margin: 8px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #0a0a0c;
+}
+
+.segment-digit {
+  --segment-on: #3b82f6;
+  --segment-off: rgba(255, 255, 255, 0.06);
+  width: 50px;
+  aspect-ratio: 1020 / 1400;
+  height: auto;
+}
+
+.segment {
+  fill: var(--segment-off);
+  transition: fill 120ms ease;
+}
+
+.segment.on {
+  fill: var(--segment-on);
+}
+
+select {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 13px;
+}

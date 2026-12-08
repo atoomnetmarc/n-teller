@@ -23,9 +23,6 @@ private:
     char mContent[5] = {};
 
     void setContent(const char *text);
-
-    static const uint8_t PATTERN_UNDEFINED = 0b11001001;
-    static const uint8_t patterns[96];
 };
 
 #endif

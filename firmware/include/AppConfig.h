@@ -31,6 +31,9 @@ public:
     bool setCheckedInTopic(const char *value);
     bool setStateTopic(const char *value);
 
+    const char *displayColor() const;
+    bool setDisplayColor(const char *value);
+
     config::ConfigStore &store();
 
 private:
@@ -45,6 +48,7 @@ private:
         char checkedInTopic[65] = "revspace/doorduino/checked-in";
         char stateTopic[65] = "revspace/state";
         uint16_t port = 1883;
+        char displayColor[16] = "blue";
     };
 
     config::esp8266::LittleFsFileStorage mStorage;

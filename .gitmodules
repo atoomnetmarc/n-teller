@@ -1,0 +1,3 @@
+[submodule "firmware/vendor/LED-Segment-ASCII"]
+	path = firmware/vendor/LED-Segment-ASCII
+	url = https://github.com/dmadison/LED-Segment-ASCII.git
