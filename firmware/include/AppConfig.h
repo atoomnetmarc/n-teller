@@ -30,6 +30,7 @@ public:
     bool setMqttPort(uint16_t value);
     bool setCheckedInTopic(const char *value);
     bool setStateTopic(const char *value);
+    bool setMqtt(const char *broker, uint16_t port, const char *checkedInTopic, const char *stateTopic);
 
     const char *displayColor() const;
     bool setDisplayColor(const char *value);

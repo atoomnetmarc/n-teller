@@ -6,6 +6,7 @@
 #include <Arduino.h>
 
 #include <ESP8266WiFi.h>
+#include <ESP8266WiFiMulti.h>
 #include <ESP8266mDNS.h>
 #include <Ticker.h>
 
@@ -14,6 +15,7 @@
 #include "SerialCliCommands.h"
 #include <AsyncMqttClient.h>
 #include <DevicePortal.h>
+#include <PortalJson.h>
 #include <WebContent.h>
 
 #include <cstdio>
@@ -42,7 +44,16 @@ Ticker mqttReconnectTimer;
 WiFiEventHandler wifiConnectHandler;
 WiFiEventHandler wifiDisconnectHandler;
 
+ESP8266WiFiMulti wifiMulti;
+static const uint32_t WIFI_RETRY_MS = 10000;
+static uint32_t lastWifiAttemptMs = 0;
+
+static bool mqttEnabled = true;
+
 void connectToMqtt() {
+    if (!mqttEnabled) {
+        return;
+    }
     Serial.println("Connecting to MQTT server");
     mqttClient.connect();
 }
@@ -62,6 +73,79 @@ namespace {
         cfg.appJsLen = WEBUI_APP_JS_LEN;
         return cfg;
     }
+}
+
+namespace {
+    bool sendIfLocked(AsyncWebServerRequest *request) {
+        if (devicePortal->isUnlocked(request)) {
+            return false;
+        }
+        request->send(401, "application/json", "{\"ok\":false,\"error\":\"locked\"}");
+        return true;
+    }
+
+    void sendSettings(AsyncWebServerRequest *request) {
+        char broker[132];
+        char checkedInTopic[132];
+        char stateTopic[132];
+        if (!portal::escapeJson(appConfig.mqttBroker(), broker, sizeof(broker)) ||
+            !portal::escapeJson(appConfig.checkedInTopic(), checkedInTopic, sizeof(checkedInTopic)) ||
+            !portal::escapeJson(appConfig.stateTopic(), stateTopic, sizeof(stateTopic))) {
+            request->send(500, "application/json", "{\"ok\":false,\"error\":\"encoding failed\"}");
+            return;
+        }
+        char json[512];
+        std::snprintf(json, sizeof(json),
+                      "{\"mqttBroker\":%s,\"mqttPort\":%u,\"mqttCheckedInTopic\":%s,\"mqttStateTopic\":%s}",
+                      broker, appConfig.mqttPort(), checkedInTopic, stateTopic);
+        request->send(200, "application/json", json);
+    }
+
+    void saveSettings(AsyncWebServerRequest *request) {
+        if (sendIfLocked(request)) {
+            return;
+        }
+        const String broker = request->arg("mqttBroker");
+        const long port = request->arg("mqttPort").toInt();
+        const String checkedInTopic = request->arg("mqttCheckedInTopic");
+        const String stateTopic = request->arg("mqttStateTopic");
+        if (broker.isEmpty() || port <= 0 || port > 65535 || checkedInTopic.isEmpty() || stateTopic.isEmpty()) {
+            request->send(400, "application/json", "{\"ok\":false,\"error\":\"invalid settings\"}");
+            return;
+        }
+        if (!appConfig.setMqtt(broker.c_str(), static_cast<uint16_t>(port), checkedInTopic.c_str(), stateTopic.c_str())) {
+            request->send(500, "application/json", "{\"ok\":false,\"error\":\"save failed\"}");
+            return;
+        }
+        applyMqttConfig();
+        request->send(200, "application/json", "{\"ok\":true}");
+    }
+}
+
+void applyMqttConfig() {
+    mqttClient.setServer(appConfig.mqttBroker(), appConfig.mqttPort());
+    // onMqttDisconnect reconnects with the new settings.
+    mqttClient.disconnect();
+}
+
+void setMqttEnabled(bool enabled) {
+    mqttEnabled = enabled;
+    mqttReconnectTimer.detach();
+    if (enabled) {
+        connectToMqtt();
+    } else {
+        mqttClient.disconnect();
+    }
+}
+
+void reloadWifiNetworks() {
+    wifiMulti.cleanAPlist();
+    for (size_t i = 0; i < appConfig.wifiNetworkCount(); ++i) {
+        const config::WifiNetwork &network = appConfig.wifiNetwork(i);
+        wifiMulti.addAP(network.ssid, network.pass);
+    }
+    // The loop connects to the strongest stored network.
+    WiFi.disconnect();
 }
 
 bool isConfigPortalActive() {
@@ -183,14 +267,21 @@ void setup() {
     devicePortal->setStatusProvider([](char *out, size_t outSize) {
         std::snprintf(out, outSize,
                       "\"checkedIn\":%d,\"spaceState\":\"%s\",\"display\":\"%s\","
-                      "\"displayColor\":\"%s\"",
+                      "\"displayColor\":\"%s\",\"mqttConnected\":%s",
                       checkedin, state == 1 ? "open" : "closed", display.content(),
-                      appConfig.displayColor());
+                      appConfig.displayColor(), mqttClient.connected() ? "true" : "false");
+    });
+    devicePortal->setDeviceInfoProvider([](char *out, size_t outSize) {
+        std::snprintf(out, outSize,
+                      "\"chipId\":\"%06X\",\"core\":\"%s\",\"sdk\":\"%s\",\"flash\":%u,\"reset\":\"%s\"",
+                      ESP.getChipId(), ESP.getCoreVersion().c_str(), ESP.getSdkVersion(),
+                      ESP.getFlashChipRealSize(), ESP.getResetReason().c_str());
     });
     devicePortal->setExtraRouteRegistrar([](AsyncWebServer &server) {
+        server.on("/api/settings", HTTP_GET, sendSettings);
+        server.on("/api/settings", HTTP_POST, saveSettings);
         server.on("/api/display-color", HTTP_POST, [](AsyncWebServerRequest *request) {
-            if (!devicePortal->isUnlocked(request)) {
-                request->send(401, "application/json", "{\"ok\":false,\"error\":\"locked\"}");
+            if (sendIfLocked(request)) {
                 return;
             }
             if (!request->hasParam("color", true)) {
@@ -212,21 +303,14 @@ void setup() {
             display.displayNumber(checkedin, state);
         }
     });
-    devicePortal->setCredentialsChangedCallback([]() {
-        if (appConfig.wifiNetworkCount() > 0) {
-            const config::WifiNetwork &network = appConfig.wifiNetwork(0);
-            WiFi.begin(network.ssid, network.pass);
-        }
-    });
+    devicePortal->setCredentialsChangedCallback(reloadWifiNetworks);
     devicePortal->begin();
 
+    reloadWifiNetworks();
     if (drd->detectDoubleReset()) {
         Serial.println("Double reset detected. Starting config AP.");
         devicePortal->startConfigAp();
-    } else if (appConfig.wifiNetworkCount() > 0) {
-        const config::WifiNetwork &network = appConfig.wifiNetwork(0);
-        WiFi.begin(network.ssid, network.pass);
-    } else {
+    } else if (appConfig.wifiNetworkCount() == 0) {
         devicePortal->startConfigAp();
     }
 
@@ -244,6 +328,7 @@ void setup() {
         Serial.println("Error starting mDNS.");
     } else {
         Serial.println("mDNS started.");
+        MDNS.addService("http", "tcp", 80);
     }
 
     Serial.println("setup() done.");
@@ -252,6 +337,11 @@ void setup() {
 void loop() {
     while (Serial.available()) {
         serialCli.feed(static_cast<char>(Serial.read()));
+    }
+    if (!isConfigPortalActive() && appConfig.wifiNetworkCount() > 0 && !WiFi.isConnected() &&
+        (lastWifiAttemptMs == 0 || millis() - lastWifiAttemptMs >= WIFI_RETRY_MS)) {
+        lastWifiAttemptMs = millis();
+        wifiMulti.run();
     }
     devicePortal->loop();
     MDNS.update();

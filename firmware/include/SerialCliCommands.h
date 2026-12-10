@@ -10,4 +10,7 @@
 bool startConfigPortal();
 void stopConfigPortal();
 bool isConfigPortalActive();
+void applyMqttConfig();
+void setMqttEnabled(bool enabled);
+void reloadWifiNetworks();
 void registerSerialCliCommands(cli::SerialCli &cli);

@@ -34,8 +34,10 @@ void DisplayManager::displayNumber(int16_t n, bool open) {
     char text[8] = {};
     if (n > 999) {
         snprintf(text, sizeof(text), "%4d", n);
+    } else if (n > 99) {
+        snprintf(text, sizeof(text), "n%3d", n);
     } else {
-        snprintf(text, sizeof(text), "n=%d%c", n, open ? ' ' : '.');
+        snprintf(text, sizeof(text), "n=%2d", n);
     }
     setContent(text);
 
