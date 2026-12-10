@@ -54,7 +54,6 @@ private:
     config::esp8266::LittleFsFileStorage mStorage;
     config::ConfigStore mStore;
     MqttExtension mExtension;
-    char mDefaultHostname[33] = {};
 };
 
 extern AppConfig appConfig;

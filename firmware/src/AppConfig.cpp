@@ -89,7 +89,8 @@ bool AppConfig::begin() {
     mac.replace(":", "");
     mac.toLowerCase();
     const char *suffix = mac.length() >= 6 ? mac.c_str() + mac.length() - 6 : mac.c_str();
-    std::snprintf(mDefaultHostname, sizeof(mDefaultHostname), "nteller-%s", suffix);
+    char defaultHostname[33];
+    std::snprintf(defaultHostname, sizeof(defaultHostname), "nteller-%s", suffix);
 
     if (!mStorage.begin()) {
         return false;
@@ -99,10 +100,10 @@ bool AppConfig::begin() {
         return false;
     }
 
+    mStore.setDefaultHostname(defaultHostname);
     const char *stored = mStore.hostname();
-    if (stored[0] == '\0' ||
-        (std::strncmp(stored, "nteller-", 8) == 0 && std::strlen(stored) == 20)) {
-        mStore.setHostname(mDefaultHostname);
+    if (std::strncmp(stored, "nteller-", 8) == 0 && std::strlen(stored) == 20) {
+        mStore.setHostname("");
     }
 
     if (mStore.wifiNetworkCount() == 0 || mStore.wifiNetwork(0).ssid[0] == '\0') {

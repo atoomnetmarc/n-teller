@@ -45,7 +45,7 @@ Compile and flash the firmware located in the [firmware directory](firmware/). Y
 
 # Configure WiFi
 
-Double press the reset button (somewhat slowly). The letters `AP` will appear on the display. Now connect to a WiFi network with a name like `nteller-bcddc2895fd2`. Then go to: http://192.168.4.1/ and configure your WiFi.
+Double press the reset button (somewhat slowly). The letters `AP` will appear on the display. Now connect to a WiFi network with a name like `nteller-895fd2`. Then go to: http://192.168.4.1/ and configure your WiFi.
 
 # Display information
 
